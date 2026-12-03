@@ -1699,3 +1699,119 @@ export async function renewTitle(opts) {
     say('');
     log(c.bold(`Done: ${count(done, 'episode')} renewed on this PC.`));
 }
+
+// ------------------------------------------- renew every title's free episodes
+
+/** download --renew-free jobs: after new episodes (6–100) and new titles (60); most-read titles first (30–39). */
+const FREE_RENEW_PRIORITY = 30;
+
+/**
+ * download --renew-free [--first 3] [--include-old] [--limit N] [--dry-run]
+ *
+ * The first episodes are the free ones every new reader starts with. For
+ * every renewed comic (and, with --include-old, titles still on an old
+ * translation too) this finds which of its first [--first] (3) episodes this
+ * engine didn't make, re-translates them from their source site and replaces
+ * their pages in place, like --renew does for one title: live at once, no
+ * Fix Review. Episodes already from this engine are skipped, so running it
+ * again only picks up what's left. Most-read titles go first; the jobs share
+ * the queue (other workers help when nothing more urgent is waiting), so it
+ * can run overnight.
+ */
+export async function renewFreeEpisodes(opts) {
+    const first = opts.first === undefined ? 3 : Number(opts.first);
+    if (!Number.isInteger(first) || first < 1 || first > 20) fail('--first takes a number from 1 to 20.');
+    montoonConfig();
+
+    installStopHandler();
+    writePidFile();
+    process.once('exit', removePidFile);
+    const stopEngine = await ensureServer();
+    writePidFile();
+    let done = 0;
+    try {
+        const { settings } = (await mt('POST', '/heartbeat', { worker: WORKER, info: { platform: process.platform, done } })).data;
+        let titles = await fetchMontoonTitles(montoonConfig(), '?renewed=all');
+        if (!opts.includeOld) titles = titles.filter(t => t.translation_renewed);
+        // Most-read first: their free episodes are what most new readers see.
+        titles.sort((a, b) => (readsOf(b) ?? 0) - (readsOf(a) ?? 0));
+        if (opts.limit) titles = titles.slice(0, opts.limit);
+        const maxReads = Math.max(0, ...titles.map(readsOf).filter(v => v !== null));
+        say(c.bold(c.cyan(`▶ Free episodes (first ${first}) of ${count(titles.length, opts.includeOld ? 'comic' : 'renewed comic')}: checking which ones this engine didn't make…`)));
+
+        // Which of each title's first episodes are old.
+        const wantedBy = new Map(); // content id → Map(episode number → episode)
+        let fromThisEngine = 0;
+        for (const [index, t] of titles.entries()) {
+            if (isStopping()) return;
+            status(c.gray(`  ↳ ${index + 1}/${titles.length} ${t.title || t.title_mn}…`));
+            let info;
+            try {
+                info = (await mt('GET', `/contents/${t.id}/episodes`, undefined, { waitOffline: false })).data;
+            } catch (error) {
+                if (/could not be found|is not available|HTTP 404/i.test(error.message) && index === 0) {
+                    fail('montoon.mn runs an older backend that doesn\'t record which engine made each episode. Deploy montoon_backend and run its migrations, then run this again.');
+                }
+                say(c.yellow(`  ⚠ ${t.title || t.title_mn}: couldn't read its episodes (${error.message}). Skipped.`));
+                continue;
+            }
+            const firstEpisodes = info.episodes.slice(0, first); // ordered by number
+            const old = firstEpisodes.filter(e => e.translation_engine !== info.engine);
+            fromThisEngine += firstEpisodes.length - old.length;
+            if (old.length) wantedBy.set(t.id, new Map(old.map(e => [Number(e.episode_number), e])));
+        }
+        const total = [...wantedBy.values()].reduce((n, m) => n + m.size, 0);
+        say(`  ${c.bold(count(total, 'old free episode'))} in ${count(wantedBy.size, 'title')} to renew · ${count(fromThisEngine, 'episode')} already from this engine.`);
+        if (!total) {
+            say(c.green('✓ Every free episode is from this engine.'));
+            return;
+        }
+        if (opts.dryRun) {
+            for (const t of titles.filter(t => wantedBy.has(t.id)).slice(0, 30)) {
+                say(c.gray(`    ${t.title || t.title_mn} (#${t.id}): episode ${describeNumbers([...wantedBy.get(t.id).keys()])}`));
+            }
+            if (wantedBy.size > 30) say(c.gray(`    …and ${wantedBy.size - 30} more titles.`));
+            say(c.gray('  Dry run: nothing queued.'));
+            return;
+        }
+
+        const keys = new Set();
+        const totals = await syncMontoon({
+            includeOld: true,
+            from: EPISODE_SITES,
+            format: 'images',
+            filter: { test: t => wantedBy.has(t.id), label: 'with old free episodes' },
+            wanted: t => new Set(wantedBy.get(t.id)?.keys() ?? []),
+            wantedLabel: 'old',
+            enqueue: ({ title, site, url, chapters }) => {
+                const reads = readsOf(title);
+                const priority = FREE_RENEW_PRIORITY + (reads === null || maxReads === 0 ? 0 : Math.round(9 * Math.sqrt(reads / maxReads)));
+                const jobs = chapters.map(chapter => {
+                    const episode = wantedBy.get(title.id).get(chapter.number);
+                    const job = chapterJob({ site, url, chapter, title: title.title || title.title_mn, contentId: title.id, priority, reason: 'free episode renewal' });
+                    job.key = `renew:${episode.episode_id}`; // same key as --renew: never queued twice
+                    job.payload.replace_episode_id = episode.episode_id;
+                    job.payload.renew = true;
+                    keys.add(job.key);
+                    return job;
+                });
+                return queueJobs(jobs);
+            },
+        }, DIRS.downloads);
+        if (!keys.size) {
+            say(c.yellow('■ None of the old free episodes is on a source site, so nothing was queued.'));
+            return;
+        }
+        if (totals.notFoundTitles.length) say(c.yellow(`  ⚠ Not on ${EPISODE_SITES} (keep their old translation): ${totals.notFoundTitles.slice(0, 10).join(', ')}${totals.notFoundTitles.length > 10 ? ` and ${totals.notFoundTitles.length - 10} more` : ''}`));
+        logEvent('note', `${WORKER}: renewing the free episodes of ${count(wantedBy.size, 'title')} (${count(keys.size, 'episode')}) with download --renew-free`, {
+            data: { titles: wantedBy.size, episodes: keys.size, first },
+        });
+        say(c.gray('  ↳ Working on them here now, most-read titles first; failed ones stay in the queue for any worker (or Retry in admin).'));
+        done += await workOnKeys(keys, settings);
+    } finally {
+        stopEngine();
+        await flushEvents().catch(() => {});
+    }
+    say('');
+    log(c.bold(`Done: ${count(done, 'free episode')} renewed on this PC.`));
+}

@@ -141,6 +141,22 @@ npm run download -- --renew 1006 --chapters 1-40             # by Montoon ID, on
 - The jobs go into the shared queue at priority 40, after new episodes and new titles. This PC works on them right away, and other workers help when they have nothing more urgent. A renewal that fails for good stays in the queue as failed: retry it from the admin worker page.
 - Episodes the source site doesn't have keep their old translation; the log lists them.
 
+## Renew every title's free episodes: `--renew-free`
+
+The first episodes are free and every new reader starts there. `--renew-free` re-translates them for all renewed comics in one go, most-read titles first:
+
+```bash
+npm run download -- --renew-free --dry-run           # which titles/episodes are still old
+npm run download -- --renew-free                     # renew the first 3 of every renewed comic
+npm run download -- --renew-free --first 5 --include-old   # first 5, old translations too
+npm run download -- --renew-free --limit 20          # only the 20 most-read titles
+```
+
+- Only episodes this engine didn't make (Montoon records it per episode); the rest are skipped, so running it again only does what's left. It's safe to stop and run again the next night.
+- Each one is found on its source site, translated like a new chapter and its pages replaced in place: live at once, no Fix Review, same as `--renew`.
+- `--include-old` also covers titles still on an old translation. Their free episodes get renewed, but the title stays "old" until every episode is (use `--renew` for that).
+- Jobs share the queue at priority 30–39 (after new episodes and new titles), so readers' next chapters still come first and other workers help when they're free.
+
 ## Stopping
 
 **Ctrl+C** in the worker's window stops everything right away:

@@ -10,7 +10,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { ROOT, api, c, ensureServer, fail, follow, normalize, say, status, chapterNumber, stopEverything } from './lib/cli.mjs';
 import { editLinks, syncMontoon } from './lib/montoon.mjs';
-import { renewTitle, runWorker, setWorkerEnabled, showFixes, stopLocalWorker, translateTitle, workerStatus } from './lib/worker.mjs';
+import { renewFreeEpisodes, renewTitle, runWorker, setWorkerEnabled, showFixes, stopLocalWorker, translateTitle, workerStatus } from './lib/worker.mjs';
 import { DIRS, translatedPages, uploadChapter } from './lib/upload.mjs';
 import { montoonConfig } from './lib/montoon.mjs';
 import { readdirSync, existsSync } from 'node:fs';
@@ -65,6 +65,11 @@ const HELP = `Download a series, what's trending, or new episodes for Montoon.
                                         live at once. Name or Montoon ID. When no old episode is left the
                                         title becomes a renewed translation. (--chapters 1-40 to limit it,
                                         --dry-run to only show which episodes)
+  download --renew-free                 the free episodes (first 3) of every renewed comic: re-translate the
+                                        ones this engine didn't make and replace their pages in place, most-
+                                        read titles first; already-new episodes are skipped, so it can run
+                                        overnight and resume. (--first 5 for more episodes, --include-old for
+                                        titles still on an old translation, --limit 20 titles, --dry-run)
   download --stop                       shut down the worker on this PC now, with everything it started
                                         (Ctrl+C in the worker's window does the same)
 
@@ -83,9 +88,9 @@ Options
 
 function parseArgs(argv) {
     const opts = { format: 'images', from: 'asurascans,manga18fx,weebcentral,mangaread,kingofshojo', words: [] };
-    const takesValue = new Set(['source', 'latest', 'chapters', 'format', 'out', 'only', 'link', 'unlink', 'from', 'limit', 'upload', 'preview-title', 'to', 'episode', 'title', 'translate', 'renew', 'genre']);
+    const takesValue = new Set(['source', 'latest', 'chapters', 'format', 'out', 'only', 'link', 'unlink', 'from', 'limit', 'upload', 'preview-title', 'to', 'episode', 'title', 'translate', 'renew', 'genre', 'first']);
     const flags = {
-        help: 'help', list: 'list', all: 'all', 'dry-run': 'dryRun', montoon: 'montoon',
+        help: 'help', list: 'list', all: 'all', 'dry-run': 'dryRun', montoon: 'montoon', 'renew-free': 'renewFree', 'include-old': 'includeOld',
         work: 'work', once: 'once', keep: 'keep', 'no-plan': 'noPlan', plan: 'planNow', 'grow-titles': 'growTitles', 'fix-reports': 'fixReports', status: 'status', pause: 'pause', resume: 'resume', stop: 'stop',
     };
     for (let i = 0; i < argv.length; i++) {
@@ -238,6 +243,7 @@ async function main() {
     if (opts.stop) return stopLocalWorker();
     if (opts.translate !== undefined) return translateTitle(opts);
     if (opts.renew !== undefined) return renewTitle(opts);
+    if (opts.renewFree) return renewFreeEpisodes(opts);
     if (opts.fixReports && opts.dryRun) return showFixes(opts);
     if (opts.growTitles || opts.fixReports) opts.work = true;
     if (opts.work) {
