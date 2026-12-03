@@ -2,8 +2,6 @@
 
 This PC's part of the Montoon translation pipeline. A **worker** finds chapters on source sites, downloads them, translates them into Mongolian on this PC (local OCR on the GPU, then Gemini), and uploads them to Montoon. It also fixes episodes that readers complained about.
 
-Sources are English scanlations. When the scanlators left a few bubbles in Chinese or Japanese, those are read and translated straight from the Chinese or Japanese too. That works for horizontal text only, and the worker log notes it for each chapter.
-
 The job queue, the planner lock and the settings all live on montoon.mn, so any number of PCs can run workers at once. If a PC stops, its jobs go back to the queue for the others.
 
 ## Setup
