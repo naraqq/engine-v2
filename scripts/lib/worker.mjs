@@ -142,6 +142,26 @@ async function pruneJobs(checked) {
     return removed;
 }
 
+/**
+ * Tell Montoon what each title's source said this plan (found + newest
+ * chapter there, not found, or couldn't read). Readers see it as "the
+ * publisher hasn't released a new episode yet" / "source not found";
+ * admins see titles whose source is gone. Never fails the plan.
+ */
+async function reportSources(checks) {
+    if (!checks?.length) return;
+    try {
+        let missing = 0;
+        for (let i = 0; i < checks.length; i += 500) {
+            missing += (await mt('POST', '/source-checks', { checks: checks.slice(i, i + 500), worker: WORKER }, { waitOffline: false })).data.newly_missing ?? 0;
+        }
+        if (missing) log(c.yellow(`  ⚠ ${count(missing, 'title')} newly without a source; flagged in Montoon admin.`));
+    } catch (error) {
+        if (/could not be found|is not available|HTTP 404/i.test(error.message)) return; // older backend
+        log(c.gray(`  ↳ Couldn't report source checks (${error.message}).`));
+    }
+}
+
 const chapterJob = ({ site, url, chapter, title, contentId = null, workerTitleId = null, priority, reason }) => ({
     key: `${site.id}:${chapter.id}`,
     priority,
@@ -331,6 +351,7 @@ async function planEpisodes(settings, { genre = null, growingOnly = false } = {}
         }))),
     }, DIRS.downloads);
     const removed = await pruneJobs(checked);
+    await reportSources(totals.sourceChecks);
     if (totals.notFoundTitles.length) log(c.yellow(`  Not on ${EPISODE_SITES}: ${totals.notFoundTitles.join(', ')}`));
     if (totals.failedTitles.length) log(c.yellow(`  Couldn't check (retried next plan): ${totals.failedTitles.join(', ')}`));
     return {

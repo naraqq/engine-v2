@@ -217,13 +217,21 @@ export async function syncMontoon(opts, outDir) {
         titles = titles.filter(opts.filter.test);
         say(`  ${c.bold(titles.length)} ${opts.filter.label}.`);
     }
-    if (!titles.length) return { updated: 0, pending: 0, notFound: 0, failed: 0, notFoundTitles: [], failedTitles: [] };
+    if (!titles.length) return { updated: 0, pending: 0, notFound: 0, failed: 0, notFoundTitles: [], failedTitles: [], sourceChecks: [] };
 
     const stopServer = await ensureServer();
     const totals = { withNew: 0, skipped: 0, upToDate: 0, updated: 0, chapters: 0, notFound: 0, empty: 0, failed: 0, pending: 0 };
     const perSite = new Map(); // site title -> titles checked there
     const unmatched = [];
     const broken = [];
+    // What each title's source said, for Montoon's reader-facing status
+    // (POST /v2/worker/source-checks): found (+ newest chapter there),
+    // not_found, or failed. A successful read wins over a later error.
+    const sourceChecks = new Map();
+    const mark = (t, state, extra = {}) => {
+        if (sourceChecks.get(t.id)?.state === 'found' && state !== 'found') return;
+        sourceChecks.set(t.id, { content_id: t.id, state, ...extra });
+    };
 
     try {
         // Titles without a usable link are looked up on these, in order.
@@ -367,11 +375,13 @@ export async function syncMontoon(opts, outDir) {
                         // The site didn't answer properly: not the same as "not there".
                         say(c.red(`  ✖ Couldn't check this round (${problems[0]}). Tried again next plan.`));
                         broken.push(t);
+                        mark(t, 'failed', { problem: problems[0] });
                         totals.failed++;
                         return null;
                     }
                     say(c.red(`  ✖ Not available on ${searchNames}.`) + (closest.length ? c.gray(` Closest titles: ${closest.slice(0, 3).join(' · ')}`) : ''));
                     unmatched.push(t);
+                    mark(t, 'not_found');
                     totals.notFound++;
                     return null;
                 };
@@ -396,6 +406,7 @@ export async function syncMontoon(opts, outDir) {
                         if (!chapters.length && read.transient) {
                             say(c.red(`  ✖ Couldn't read the chapter list (${read.problem}). Link kept; tried again next plan.`));
                             broken.push(t);
+                            mark(t, 'failed', { problem: read.problem });
                             totals.failed++;
                             continue;
                         }
@@ -404,6 +415,7 @@ export async function syncMontoon(opts, outDir) {
                                 // Your own link: report it, don't second-guess it.
                                 say(c.red(`  ✖ No chapters at your linked page: ${read.problem || 'the list is empty'}.`));
                                 broken.push(t);
+                                mark(t, 'failed', { problem: read.problem || 'no chapters at the linked page' });
                                 totals.failed++;
                                 continue;
                             }
@@ -439,6 +451,7 @@ export async function syncMontoon(opts, outDir) {
                     opts.onMissing?.({ title: t, numbers: missing });
                 }
                 say(c.gray(`  ↳ ${target.site.title} has ${chapters.length} chapters${newest !== null ? `, newest is ${newest}` : ''}.`));
+                mark(t, 'found', { site: target.site.id, url: target.url, newest });
                 // The title was read successfully: tell the caller what it wants now.
                 opts.onChecked?.({ title: t, site: target.site, url: target.url, chapters: fresh });
 
@@ -483,6 +496,7 @@ export async function syncMontoon(opts, outDir) {
                 }
             } catch (error) {
                 say(c.red(`  ✖ ${error.message}`));
+                mark(t, 'failed', { problem: error.message });
                 totals.failed++;
             }
         }
@@ -521,5 +535,5 @@ export async function syncMontoon(opts, outDir) {
     }
     if (totals.failed && !opts.enqueue) process.exitCode = 1;
     const label = t => `${t.title || t.title_mn} (#${t.id})`;
-    return { ...totals, notFoundTitles: unmatched.map(label), failedTitles: broken.map(label) };
+    return { ...totals, notFoundTitles: unmatched.map(label), failedTitles: broken.map(label), sourceChecks: [...sourceChecks.values()] };
 }
