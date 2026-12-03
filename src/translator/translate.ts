@@ -2,6 +2,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { config } from '../config/settings.js';
 import { generateJson } from './llm.js';
+import { FONT_CODES, defaultFont, fontPromptList, isFontCode } from './fonts.js';
 import type { Glossary, GlossaryTerm, Region, RegionType } from './types.js';
 
 /** Chinese characters and Japanese kana. */
@@ -74,8 +75,11 @@ For every block decide:
   - system: one Mongolian line per OCR line, joined with "\\n"; keep brackets, numbers, colons and stat layout.
   - character cards and lists ("NAME (27)" / "JOB: ..."): one line per logical line, joined with "\\n".
   - everything else: one plain string (it is re-wrapped to fit).
+- and font = the lettering it is drawn in, by how the line is said (3-letter code):
+${fontPromptList()}
+  Choose by tone, not only kind: a shouted bubble is RBK, a whispered one SHS, a text message CAV. When nothing stands out: speech BBS, thought SHS, narration OSW, system FSC.
 
-Answer with every id exactly once: in "skip", or in "lines" with its kind and Mongolian text. Nothing else.`;
+Answer with every id exactly once: in "skip", or in "lines" with its kind, font and Mongolian text. Nothing else.`;
 
 const SCHEMA = {
     type: 'object',
@@ -88,9 +92,10 @@ const SCHEMA = {
                 properties: {
                     id: { type: 'string' },
                     kind: { type: 'string', enum: ['speech', 'thought', 'narration', 'system'] },
+                    font: { type: 'string', enum: [...FONT_CODES] },
                     mn: { type: 'string' },
                 },
-                required: ['id', 'kind', 'mn'],
+                required: ['id', 'kind', 'font', 'mn'],
             },
         },
         new_terms: {
@@ -107,7 +112,7 @@ const SCHEMA = {
 
 interface TranslateResult {
     skip: string[];
-    lines: { id: string; kind: Exclude<RegionType, 'unknown' | 'skip'>; mn: string }[];
+    lines: { id: string; kind: Exclude<RegionType, 'unknown' | 'skip'>; font?: string; mn: string }[];
     new_terms: GlossaryTerm[];
 }
 
@@ -227,6 +232,8 @@ async function translatePass(items: Item[], glossary: Glossary, model: string): 
                 continue;
             }
             r.type = line.kind;
+            const font = line.font?.trim().toUpperCase();
+            r.font = isFontCode(font) ? font : defaultFont(r.type);
             const parts = line.mn.split('\n').map(t => t.trim()).filter(Boolean);
             // System windows keep one line per OCR line; a card/list keeps the lines the model split it
             // into; everything else is one string that the renderer re-wraps.

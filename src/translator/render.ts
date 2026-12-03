@@ -1,22 +1,10 @@
-import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
 import sharp from 'sharp';
-import { config } from '../config/settings.js';
 import { logger } from '../config/logger.js';
 import { inpaint } from './lama.js';
 import { measureStyle } from './style.js';
+import { FONTS, defaultFont, ensureFonts, fontFamily } from './fonts.js';
 import type { Box, PageResult, Region } from './types.js';
-
-const FONT_FAMILY = 'MangaMN';
-let fontReady = false;
-
-function ensureFont(): void {
-    if (!fontReady) {
-        if (!GlobalFonts.registerFromPath(config.translator.font, FONT_FAMILY)) {
-            throw new Error(`Could not load font ${config.translator.font} (set TRANSLATOR_FONT to a .ttf with Mongolian Cyrillic)`);
-        }
-        fontReady = true;
-    }
-}
 
 type RGB = [number, number, number];
 
@@ -459,16 +447,19 @@ function wrapAll(ctx: SKRSContext2D, paragraphs: string[], maxWidth: number, fix
     return fixed ? paragraphs : paragraphs.flatMap(p => wrap(ctx, p, maxWidth));
 }
 
-/** Largest font size (≤ original) at which the text fits; avoids a lone short word on the last line. */
-function layout(ctx: SKRSContext2D, region: Region, area: Box, paragraphs: string[], fixed: boolean): { size: number; lines: string[] } {
+/**
+ * Largest font size (≤ original × scale) at which the text fits; avoids a lone short word on the last line.
+ * scale > 1 when ALL-CAPS lettering is redrawn in normal case: lowercase looks smaller at the same size.
+ */
+function layout(ctx: SKRSContext2D, region: Region, area: Box, paragraphs: string[], fixed: boolean, family: string, scale = 1): { size: number; lines: string[] } {
     const heights = region.ocr.map(l => l.box.h).sort((a, b) => a - b);
     const original = heights[heights.length >> 1] ?? 20;
-    const maxSize = Math.max(10, Math.round(original * 0.9));
+    const maxSize = Math.max(10, Math.round(original * 0.9 * scale));
     const minSize = 9;
 
     let fallback: { size: number; lines: string[] } | null = null;
     for (let size = maxSize; size >= minSize; size -= 0.5) {
-        ctx.font = `${size}px "${FONT_FAMILY}"`;
+        ctx.font = `${size}px "${family}"`;
         const lines = wrapAll(ctx, paragraphs, area.w, fixed);
         const widest = Math.max(...lines.map(l => ctx.measureText(l).width));
         if (widest > area.w || lines.length * size * 1.15 > area.h) {
@@ -487,7 +478,7 @@ function layout(ctx: SKRSContext2D, region: Region, area: Box, paragraphs: strin
     if (fallback) {
         return fallback;
     }
-    ctx.font = `${minSize}px "${FONT_FAMILY}"`;
+    ctx.font = `${minSize}px "${family}"`;
     return { size: minSize, lines: wrapAll(ctx, paragraphs, area.w, fixed) };
 }
 
@@ -499,8 +490,12 @@ const isAllCaps = (lines: string[]) => {
 
 function draw(ctx: SKRSContext2D, region: Region, area: Area): boolean {
     const fixed = region.type === 'system';
-    const paragraphs = (isAllCaps(region.lines) ? region.translation!.map(t => t.toLocaleUpperCase('mn')) : region.translation!).filter(t => t.trim());
-    const { size, lines } = layout(ctx, region, area, paragraphs, fixed);
+    const code = region.font ?? defaultFont(region.type);
+    const family = fontFamily(code, region.style.bold);
+    const sourceCaps = isAllCaps(region.lines);
+    const caps = FONTS[code].caps && sourceCaps;
+    const paragraphs = (caps ? region.translation!.map(t => t.toLocaleUpperCase('mn')) : region.translation!).filter(t => t.trim());
+    const { size, lines } = layout(ctx, region, area, paragraphs, fixed, family, sourceCaps && !caps ? 1.15 : 1);
 
     const ink = parseHex(region.style.textColor) ?? [0, 0, 0];
     const measuredOutline = parseHex(region.style.outlineColor);
@@ -514,7 +509,7 @@ function draw(ctx: SKRSContext2D, region: Region, area: Area): boolean {
     const lineH = size * 1.15;
     const startY = area.y + (area.h - lines.length * lineH) / 2 + lineH / 2;
 
-    ctx.font = `${size}px "${FONT_FAMILY}"`;
+    ctx.font = `${size}px "${family}"`;
     ctx.textAlign = area.align;
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -539,7 +534,7 @@ function draw(ctx: SKRSContext2D, region: Region, area: Area): boolean {
  * Also refreshes each block's measured style and records its bubble/box (`region.container`) in the page JSON.
  */
 export async function renderPage(sourceFile: string, page: PageResult, outFile: string): Promise<{ drawn: number; overflow: string[] }> {
-    ensureFont();
+    ensureFonts();
     const source = sharp(sourceFile);
     const { data, info } = await source.clone().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const px = new Page(data, info.width, info.height);

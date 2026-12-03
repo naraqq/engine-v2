@@ -1,3 +1,5 @@
+import type { FontCode } from './fonts.js';
+
 /**
  * Kinds of text. Local OCR can't tell them apart, so blocks start as "unknown" and the
  * translation step classifies them. "skip" = sound effects, signs, credits, noise.
@@ -47,6 +49,8 @@ export interface Region {
     style: TextStyle;
     /** Mongolian translation. System windows keep the source line count; others are one string to re-wrap. */
     translation?: string[];
+    /** Lettering font the translation model chose (3-letter code, see fonts.ts). Missing → a default for the type. */
+    font?: FontCode;
 }
 
 export interface PageResult {

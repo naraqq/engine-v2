@@ -68,6 +68,8 @@ export const config = {
         ocrScales: (process.env.OCR_SCALES || '1,2').split(',').map(Number).filter(n => n > 0),
         /** Font for the Mongolian text; must contain Ө/Ү. Default: Bubble Sans (comic lettering, full Mongolian Cyrillic). */
         font: process.env.TRANSLATOR_FONT || path.join(__dirname, '../../assets/fonts/bubble-sans-1.01.otf'),
+        /** The other lettering fonts (shouts, thoughts, captions…); the model picks one per line. See src/translator/fonts.ts. */
+        fontsDir: process.env.TRANSLATOR_FONTS_DIR || path.join(__dirname, '../../assets/fonts'),
         /** LaMa inpainting model (erases text on artwork). https://huggingface.co/Carve/LaMa-ONNX → lama_fp32.onnx */
         lamaModel: process.env.TRANSLATOR_LAMA_MODEL || path.join(process.env.STORAGE_PATH || path.join(__dirname, '../../storage'), 'models', 'lama_fp32.onnx'),
         tileHeight: parseInt(process.env.TRANSLATOR_TILE_HEIGHT || '1440', 10),

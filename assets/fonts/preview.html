@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Montoon Lettering Fonts</title>
+<style>
+/* VOICE everyday working tool: a lettering specimen for a manga translation team
+   IDEA a printed manga page: white paper, black ink, screentone dots, panel gutters
+   PICTURE one manga page whose bubbles, captions, signs and SFX are each set in their font
+   COLOUR paper white, ink black, screentone grey, one red stamp for the current font
+   TYPE the specimen fonts themselves; UI in system sans
+   LAYOUT title across the top, the page beneath full width; then specimens with a sticky Bubble Sans reference; files table last */
+@font-face{font-family:BubbleSans;src:url(bubble-sans-1.01.otf)}
+@font-face{font-family:ShantellSans;src:url(ShantellSans-Regular.ttf);font-weight:400}
+@font-face{font-family:ShantellSans;src:url(ShantellSans-Bold.ttf);font-weight:700}
+@font-face{font-family:Oswald;src:url(Oswald-Regular.ttf);font-weight:400}
+@font-face{font-family:Oswald;src:url(Oswald-Bold.ttf);font-weight:700}
+@font-face{font-family:Caveat;src:url(Caveat-Regular.ttf);font-weight:400}
+@font-face{font-family:Caveat;src:url(Caveat-Bold.ttf);font-weight:700}
+@font-face{font-family:FiraSansCondensed;src:url(FiraSansCondensed-Regular.ttf);font-weight:400}
+@font-face{font-family:FiraSansCondensed;src:url(FiraSansCondensed-Bold.ttf);font-weight:700}
+@font-face{font-family:Pangolin;src:url(Pangolin-Regular.ttf)}
+@font-face{font-family:RubikBlack;src:url(Rubik-Black.ttf);font-style:normal}
+@font-face{font-family:RubikBlack;src:url(Rubik-BlackItalic.ttf);font-style:italic}
+@font-face{font-family:RubikWetPaint;src:url(RubikWetPaint-Regular.ttf)}
+@font-face{font-family:RubikBubbles;src:url(RubikBubbles-Regular.ttf)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#111,#eee);--mute:light-dark(#5b5b5b,#a8a8a8);--line:light-dark(#111,#3a3a3a);--soft:light-dark(#f1f1f1,#1c1c1c);--red:#d7262e;--paper:#fff;--pink:#111}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font:400 clamp(34px,5vw,52px)/1.05 BubbleSans,sans-serif;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+h2{font:700 26px/1.15 system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 6px}
+.lede{max-width:68ch;margin:0 0 24px;color:var(--mute)}
+.lede b{color:var(--ink)}
+/* the manga page */
+.page{background:var(--paper);color:#111;border:1px solid var(--line);padding:14px;display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-areas:"a a a a b b" "c c d d d d" "e e e e e e";box-shadow:8px 8px 0 color-mix(in srgb,var(--ink) 12%,transparent)}
+.pn{position:relative;border:3px solid #111;min-height:230px;overflow:hidden;background:#fff}
+.tone{background-image:radial-gradient(#111 1.1px,transparent 1.3px);background-size:7px 7px;background-color:#fff}
+.tone-l{background-image:radial-gradient(#111 .8px,transparent 1px);background-size:6px 6px}
+.speed{background:repeating-conic-gradient(from 0deg at 50% 60%,#fff 0 3deg,#111 3deg 3.6deg)}
+.night{background:linear-gradient(#050505,#2a2a2a)}
+.pa{grid-area:a}.pb{grid-area:b}.pc{grid-area:c}.pd{grid-area:d}.pe{grid-area:e;min-height:200px}
+.tag{position:absolute;right:6px;bottom:6px;font:12px/1 system-ui,sans-serif;background:#111;color:#fff;padding:5px 7px}
+.night .tag{background:#fff;color:#111}
+.cap{position:absolute;left:0;top:0;background:#fff;border:0 solid #111;border-width:0 3px 3px 0;padding:8px 14px;font:400 19px/1.25 Oswald,sans-serif;max-width:70%}
+.bub{position:absolute;background:#fff;border:2.5px solid #111;border-radius:50%;padding:22px 26px;text-align:center;font:20px/1.2 BubbleSans,sans-serif;display:grid;place-items:center}
+.bub::after{content:"";position:absolute;width:22px;height:26px;background:#fff;border:solid #111;border-width:0 2.5px 2.5px 0;bottom:-12px;left:30%;transform:skewX(32deg) rotate(14deg)}
+.shout{position:absolute;inset:12% 6% auto;background:#111;padding:3px;clip-path:polygon(0 18%,12% 22%,8% 0,28% 16%,40% 2%,50% 18%,64% 0,70% 18%,90% 4%,86% 26%,100% 30%,90% 48%,100% 66%,84% 70%,94% 96%,70% 80%,58% 100%,48% 82%,30% 100%,26% 80%,4% 94%,12% 70%,0 58%,10% 42%)}
+.shout span{display:grid;place-items:center;min-height:150px;background:#fff;padding:40px 18px;text-align:center;font:italic clamp(19px,2.3vw,26px)/1.05 RubikBlack,sans-serif;clip-path:inherit}
+.think{position:absolute;right:8%;top:10%;width:min(80%,300px);background:#fff;border:2.5px solid #111;border-radius:48% 52% 46% 54%/60% 50% 50% 40%;padding:24px 26px;text-align:center;font:400 19px/1.25 ShantellSans,sans-serif}
+.think i,.think u{position:absolute;background:#fff;border:2.5px solid #111;border-radius:50%}
+.think i{width:22px;height:18px;left:12%;bottom:-26px}
+.think u{width:12px;height:10px;left:5%;bottom:-44px}
+.note{position:absolute;left:8%;top:14%;width:min(52%,250px);background:#fffbe6;border:1px solid #c9c2a0;box-shadow:3px 4px 0 rgba(0,0,0,.25);transform:rotate(-4deg);padding:16px 18px;font:400 25px/1.15 Caveat,cursive;color:#1a1a1a}
+.note b{font-weight:700}
+.sfx{position:absolute;right:6%;top:18%;font:clamp(36px,5.2vw,60px)/.95 RubikBubbles,sans-serif;color:#fff;-webkit-text-stroke:2px #111;paint-order:stroke;transform:rotate(9deg);text-align:right}
+.horror{position:absolute;left:5%;top:50%;transform:translateY(-58%);font:clamp(34px,6vw,64px)/1 RubikWetPaint,sans-serif;color:#e8e8e8}
+.pe .bub{right:6%;top:16%;width:min(36%,300px);font-family:Pangolin,sans-serif;font-size:19px}
+.pa .bub{right:5%;top:22%;width:min(56%,320px);min-height:120px}
+/* specimens */
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin:18px 0 0}
+.ctl label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.ctl input[type=text]{font:16px system-ui,sans-serif;padding:10px 12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);width:min(560px,82vw);min-height:44px}
+.ctl input[type=range]{width:200px;accent-color:var(--red);height:44px}
+.ctl button{font:15px system-ui,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.ctl button:hover{background:var(--soft)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.ref{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:3px solid var(--ink);padding:12px 0;margin-top:20px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:center}
+.stamp{display:inline-block;color:var(--red);border:2px solid var(--red);font:700 13px/1 system-ui,sans-serif;padding:4px 6px;transform:rotate(-3deg)}
+.row{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding:18px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+.meta{font-size:14px;color:var(--mute)}
+.meta strong{display:block;font-size:17px;color:var(--ink)}
+.code{display:inline-block;font:700 13px/1 ui-monospace,Consolas,monospace;background:var(--ink);color:var(--bg);padding:4px 6px;margin-bottom:6px}
+.smp{overflow-wrap:anywhere;line-height:1.2}
+.alpha{margin-top:8px;font-size:17px;color:var(--mute);overflow-wrap:anywhere;line-height:1.35}
+.sub{font-size:13px;color:var(--mute);margin-top:4px}
+.ref .smp{max-height:3.6em;overflow:hidden}
+@media(max-width:900px){.ref{position:static}}
+/* files */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+code{font:14px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--soft);padding:14px;font:14px/1.5 ui-monospace,Consolas,monospace}
+.foot{font-size:14px;color:var(--mute)}
+@media(max-width:700px){
+.page{grid-template-columns:minmax(0,1fr);grid-template-areas:"a" "b" "c" "d" "e"}
+.pn{min-height:220px}
+.row,.ref{grid-template-columns:minmax(0,1fr);gap:6px}
+.pe .bub{width:min(52%,260px)}
+.horror{top:auto;bottom:10%;transform:none}
+}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute)}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>Montoon lettering set</h1>
+<p class="lede">A font for each kind of text on the page, all checked for <b>Ө ө Ү ү</b>. Gemini picks one 3-letter code per translated line; the renderer draws the line in that font. Files are in <code>assets/fonts/</code>, codes in <code>src/translator/fonts.ts</code>.</p>
+<figure class="page" aria-label="Sample manga page using every font" style="margin:0">
+  <div class="pn pa tone-l tone">
+    <div class="cap">Гурван жилийн дараа. Улаанбаатар.</div>
+    <div class="bub">Чи хаашаа явж байгаа юм бэ?</div>
+    <span class="tag">Oswald · Bubble Sans</span>
+  </div>
+  <div class="pn pb speed">
+    <div class="shout"><span>ЗОГСООЧ! ГАНЦААРАА БҮҮ ЯВ!</span></div>
+    <span class="tag">Rubik Black Italic</span>
+  </div>
+  <div class="pn pc tone">
+    <div class="think">Тэр үнэхээр өөрчлөгдсөн байна…<i></i><u></u></div>
+    <span class="tag">Shantell Sans</span>
+  </div>
+  <div class="pn pd">
+    <div class="note">Өглөө 7 цагт ир.<br><b>— Б.</b></div>
+    <div class="sfx">ТОГ<br>ТОГ</div>
+    <span class="tag">Caveat · Rubik Bubbles</span>
+  </div>
+  <div class="pn pe night">
+    <div class="horror">Хэн байна тэнд…</div>
+    <div class="bub">Би өөрөө очоод үзье.</div>
+    <span class="tag">Rubik Wet Paint · Pangolin</span>
+  </div>
+</figure>
+</div></section>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<h2>Each font against Bubble Sans</h2>
+<p class="lede" style="margin-bottom:0">Type any line to see it in every font. The Bubble Sans line stays at the top as you scroll.</p>
+<div class="ctl">
+  <label for="txt">Sample text<input id="txt" type="text" value="Өө! Чи юу хийж байгаа юм бэ?! Үгүй ээ… Би өөрөө явна."></label>
+  <label for="size">Size <span id="sv">34px</span><input id="size" type="range" min="16" max="64" value="34"></label>
+  <button id="reset" type="button">Reset</button>
+</div>
+<div class="ref"><div class="meta"><span class="code">BBS</span> <span class="stamp">Default</span><strong>Bubble Sans</strong>normal speech</div><div class="smp" data-f="BubbleSans" data-w="400"></div></div>
+<div id="rows"></div>
+</div></section>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<h2>Files</h2>
+<p class="lede">Variable fonts were saved as fixed Regular and Bold files so the canvas renderer gets exactly that weight. Licenses are in <code>assets/fonts/licenses/</code>.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Code</th><th>Font</th><th>Use for</th><th>Files</th><th>License</th></tr></thead><tbody id="files"></tbody></table></div>
+<p class="foot" style="margin-top:18px">Loading one in the renderer:</p>
+<pre><code>GlobalFonts.registerFromPath('assets/fonts/Rubik-BlackItalic.ttf', 'MangaShout');
+ctx.font = `${size}px "MangaShout"`;</code></pre>
+</div></section>
+
+<script>
+{
+const FONTS=[
+ {c:'RBK',n:'Rubik Black',f:'RubikBlack',role:'Shouting, big lines (italic for yelling)',w:[400],st:['italic','normal'],files:['Rubik-BlackItalic.ttf','Rubik-Black.ttf'],lic:'OFL'},
+ {c:'SHS',n:'Shantell Sans',f:'ShantellSans',role:'Thoughts, whispers, quiet lines',w:[400,700],files:['ShantellSans-Regular.ttf','ShantellSans-Bold.ttf'],lic:'OFL'},
+ {c:'OSW',n:'Oswald',f:'Oswald',role:'Narration and caption boxes',w:[400,700],files:['Oswald-Regular.ttf','Oswald-Bold.ttf'],lic:'OFL'},
+ {c:'CAV',n:'Caveat',f:'Caveat',role:'Signs, notes, letters, phone screens',w:[400,700],files:['Caveat-Regular.ttf','Caveat-Bold.ttf'],lic:'OFL'},
+ {c:'WET',n:'Rubik Wet Paint',f:'RubikWetPaint',role:'Horror SFX and titles (large only)',w:[400],files:['RubikWetPaint-Regular.ttf'],lic:'OFL'},
+ {c:'BUB',n:'Rubik Bubbles',f:'RubikBubbles',role:'Comedy and cute SFX (large only)',w:[400],files:['RubikBubbles-Regular.ttf'],lic:'OFL'},
+ {c:'PNG',n:'Pangolin',f:'Pangolin',role:'Cheerful, cute or childish speech',w:[400],files:['Pangolin-Regular.ttf'],lic:'OFL'},
+ {c:'FSC',n:'Fira Sans Condensed',f:'FiraSansCondensed',role:'System windows, status screens, UI text',w:[400,700],files:['FiraSansCondensed-Regular.ttf','FiraSansCondensed-Bold.ttf'],lic:'OFL'}
+];
+const ALPHA='АБВГДЕЁЖЗИЙКЛМНОӨПРСТУҮФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмноөпрстуүфхцчшщъыьэюя 0123456789 !?…';
+const DEF=document.getElementById('txt').value;
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('rows').innerHTML=FONTS.map(x=>`<div class="row"><div class="meta"><span class="code">${x.c}</span><strong style="font-family:${x.f};font-style:${x.st?x.st[0]:'normal'}">${esc(x.n)}</strong>${esc(x.role)}</div><div>${(x.st?x.st.map(st=>[400,st]):x.w.map(w=>[w,'normal'])).map(([w,st],i,a)=>`<div class="smp" data-f="${x.f}" data-w="${w}" data-s="${st}"></div>${a.length>1?`<div class="sub">${st==='italic'?'Italic':w===700?'Bold':'Regular'}</div>`:''}`).join('')}<div class="alpha" style="font-family:${x.f}">${esc(ALPHA)}</div></div></div>`).join('');
+document.getElementById('files').innerHTML=[{c:'BBS',n:'Bubble Sans',role:'Normal speech (default)',files:['bubble-sans-1.01.otf'],lic:'see font author'},...FONTS].map(x=>`<tr><td data-l="Code"><code>${x.c}</code></td><td data-l="Font">${esc(x.n)}</td><td data-l="Use for">${esc(x.role)}</td><td data-l="Files">${x.files.map(f=>`<code>${esc(f)}</code>`).join('<br>')}</td><td data-l="License">${esc(x.lic)}</td></tr>`).join('');
+const txt=document.getElementById('txt'),size=document.getElementById('size'),sv=document.getElementById('sv');
+const paint=()=>{const t=txt.value||DEF,px=size.value+'px';sv.textContent=px;for(const el of document.querySelectorAll('.smp')){el.textContent=t;el.style.font=`${el.dataset.s||'normal'} ${el.dataset.w} ${px}/1.2 ${el.dataset.f},sans-serif`}};
+txt.addEventListener('input',paint);size.addEventListener('input',paint);
+document.getElementById('reset').addEventListener('click',()=>{txt.value=DEF;size.value=34;paint()});
+paint();
+}
+</script>
+</body>
+</html>

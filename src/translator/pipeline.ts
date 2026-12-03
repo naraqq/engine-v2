@@ -101,6 +101,7 @@ export async function processChapters(series: string, chapters: string[], opts: 
                 r.type = 'unknown';
                 r.lines = toTextLines(r.ocr);
                 delete r.translation;
+                delete r.font;
             }
         }
         let junk = 0;
