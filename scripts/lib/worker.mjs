@@ -289,6 +289,102 @@ async function planFixes({ genre = null, dryRun = false } = {}) {
 }
 
 /**
+ * Admin → Translation Reports "send to engine": episodes an admin wants
+ * re-translated now, not at the next plan. Checked before every claim, every
+ * 15 s while idle and every minute in the background during a batch. Each is
+ * found on its source like the complaint check and queued above everything
+ * else (the server's priority, 250), so the next claim, by any worker, takes
+ * it. Each request is answered: queued, not on its source, or failed.
+ * Returns the number of fix jobs queued.
+ */
+let fixRequestsBusy = false;
+async function handleFixRequests() {
+    if (fixRequestsBusy || isStopping()) return 0;
+    fixRequestsBusy = true;
+    try {
+        let response;
+        try {
+            response = await mt('GET', '/episode-reports?requested=1', undefined, { waitOffline: false });
+        } catch {
+            return 0; // older backend, or offline: asked again next round
+        }
+        const requested = response.data || [];
+        if (!requested.length) return 0;
+        const priority = response.priority || 250;
+        const answer = (r, status, message) => mt('POST', `/episode-reports/requested/${r.episode_id}`, { worker: WORKER, status, message: String(message).slice(0, 480) }, { waitOffline: false })
+            .catch(() => {});
+
+        say('');
+        log(c.bold(c.cyan(`▶ Admin sent ${count(requested.length, 'reported episode')} to the engine: ${requested.slice(0, 3).map(r => `${r.title} ${r.episode_number}`).join(', ')}${requested.length > 3 ? '…' : ''}`)));
+        const byTitle = new Map();
+        for (const r of requested) {
+            if (!byTitle.has(r.content_id)) byTitle.set(r.content_id, new Map());
+            byTitle.get(r.content_id).set(Number(r.episode_number), r);
+        }
+        const queued = new Set();  // episode ids
+        const missing = new Set(); // episode ids not on the source
+        let totals;
+        try {
+            totals = await syncMontoon({
+                from: EPISODE_SITES,
+                format: 'images',
+                filter: { test: t => byTitle.has(t.id), label: 'sent by an admin' },
+                wanted: t => new Set(byTitle.get(t.id).keys()),
+                onMissing: ({ title, numbers }) => numbers.forEach(n => {
+                    const r = byTitle.get(title.id)?.get(Number(n));
+                    if (r) missing.add(r.episode_id);
+                }),
+                enqueue: async ({ title, site, url, chapters }) => {
+                    const jobs = chapters.map(chapter => {
+                        const r = byTitle.get(title.id).get(chapter.number);
+                        const job = chapterJob({
+                            site, url, chapter,
+                            title: title.title || title.title_mn,
+                            contentId: title.id,
+                            priority,
+                            reason: 'admin fix',
+                        });
+                        // A key of its own per request; the server keeps one active fix per episode.
+                        job.key = `fix:${r.episode_id}:${r.replaced_at ? Date.parse(r.replaced_at) : 0}:a${Date.parse(r.requested_at) || Date.now()}`;
+                        job.payload.replace_episode_id = r.episode_id;
+                        job.payload.report_ids = r.report_ids;
+                        return job;
+                    });
+                    const result = await queueJobs(jobs);
+                    jobs.forEach(j => queued.add(j.payload.replace_episode_id));
+                    return result;
+                },
+            }, DIRS.downloads);
+        } catch (error) {
+            log(c.red(`  ✖ Couldn't look up the episodes sent by an admin: ${error.message}`));
+            await Promise.all(requested.map(r => answer(r, 'failed', error.message)));
+            return 0;
+        }
+
+        for (const r of requested) {
+            if (queued.has(r.episode_id)) {
+                await answer(r, 'queued', `${WORKER} found it on the source and queued it ahead of everything else.`);
+            } else if (missing.has(r.episode_id)) {
+                await answer(r, 'not_found', `Episode ${r.episode_number} is not on its source site: fix it by hand.`);
+            } else if (totals.notFoundTitles.some(label => label.endsWith(`(#${r.content_id})`))) {
+                await answer(r, 'not_found', `"${r.title}" was not found on ${EPISODE_SITES.replace(/,/g, ', ')}: save its series link, or fix it by hand.`);
+            } else {
+                await answer(r, 'failed', `${WORKER} couldn't read "${r.title}" on its source; send it again later.`);
+            }
+        }
+        if (queued.size) {
+            log(c.green(`  ✔ ${count(queued.size, 'episode')} queued first.`));
+            logEvent('plan', `Admin fixes: ${count(queued.size, 'episode')} queued first (${requested.filter(r => queued.has(r.episode_id)).slice(0, 5).map(r => `${r.title} ${r.episode_number}`).join(', ')})`, {
+                data: { queued: [...queued], not_found: [...missing] },
+            });
+        }
+        return queued.size;
+    } finally {
+        fixRequestsBusy = false;
+    }
+}
+
+/**
  * A title's readership from Montoon's sync feed: unique readers in the last
  * 7 days, plus a little of the last 30 so a quiet week doesn't sink a title
  * people follow. null from an older server that doesn't send it.
@@ -1013,6 +1109,9 @@ async function processBatch(jobs, settings = null) {
                 .catch(error => { if (error.lost) lost.add(job.id); });
         }
     }, 120_000);
+    // Admin "send to engine" requests are looked up while this batch runs, so a free
+    // worker takes them at once (and this one right after its batch).
+    const fixCheck = setInterval(() => { handleFixRequests().catch(() => {}); }, 60_000);
     const titles = [...new Set(jobs.map(j => j.payload.title))];
     mt('POST', '/heartbeat', { worker: WORKER, info: { current: `${titles.join(', ')} (${count(jobs.length, 'chapter')})` } }, { waitOffline: false }).catch(() => {});
 
@@ -1099,6 +1198,7 @@ async function processBatch(jobs, settings = null) {
         for (const job of currentJobs) await fail(job, new Error('Batch stopped before this chapter finished.'));
         currentJobs = [];
         clearInterval(keepAlive);
+        clearInterval(fixCheck);
         mt('POST', '/heartbeat', { worker: WORKER, info: { current: null } }, { waitOffline: false }).catch(() => {});
     }
 }
@@ -1277,6 +1377,9 @@ export async function runWorker(opts) {
                 await handleTitleRequests(settings).catch(error => log(c.red(`✖ Title requests failed: ${error.message}`)));
             }
 
+            // Admin "send to engine": queued first, so this very claim can take it.
+            await handleFixRequests().catch(error => log(c.red(`✖ Admin fix requests failed: ${error.message}`)));
+
             if (isStopping()) break;
             const claimed = await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, ...(scope || {}) });
             const jobs = claimed.data;
@@ -1289,7 +1392,11 @@ export async function runWorker(opts) {
                 if (opts.once) break;
                 if (!idle) log(c.gray(`${genre ? `No ${genre.slug} jobs queued` : 'Queue is empty'}. Checking again every minute…`));
                 idle = true;
-                await sleep(60_000);
+                // A minute between claims, but admin "send to engine" requests are checked every 15 s.
+                for (let i = 0; i < 4 && !isStopping(); i++) {
+                    await sleep(15_000);
+                    if (await handleFixRequests().catch(() => 0)) break;
+                }
                 continue;
             }
             idle = false;
