@@ -143,8 +143,11 @@ async function pruneJobs(checked) {
 }
 
 /**
- * Tell Montoon what each title's source said this plan (found + newest
- * chapter there, not found, or couldn't read). Readers see it as "the
+ * Tell Montoon what each title's source said (found + newest chapter there,
+ * not found, or couldn't read): after every read of a source (episode
+ * check, complaint and admin fixes, --translate) and after every chapter
+ * downloaded (found, with at least that chapter). Admin → House Contents
+ * shows each title as up to date or behind from it. Readers see it as "the
  * publisher hasn't released a new episode yet" / "source not found";
  * admins see titles whose source is gone. Never fails the plan.
  */
@@ -252,6 +255,7 @@ async function planFixes({ genre = null, dryRun = false } = {}) {
             return job;
         })),
     }, DIRS.downloads);
+    if (!dryRun) await reportSources(totals.sourceChecks);
     if (missing.length) log(c.yellow(`  ⚠ Not found on their source, fix by hand: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ` and ${missing.length - 10} more` : ''}`));
     if (totals.notFoundTitles.length) log(c.yellow(`  ⚠ Titles not on ${EPISODE_SITES}: ${totals.notFoundTitles.join(', ')}`));
 
@@ -361,6 +365,7 @@ async function handleFixRequests() {
             return 0;
         }
 
+        await reportSources(totals.sourceChecks);
         for (const r of requested) {
             if (queued.has(r.episode_id)) {
                 await answer(r, 'queued', `${WORKER} found it on the source and queued it ahead of everything else.`);
@@ -1005,6 +1010,10 @@ async function downloadJob(job) {
     if (!found) throw new Error(`Downloaded, but no chapter folder was written under ${incoming}.`);
     await placeChapter(found, p.source_id);
     removeQuietly(incoming);
+    // A Montoon title's source just answered: found, with at least this chapter.
+    if (job.content_id) {
+        await reportSources([{ content_id: job.content_id, state: 'found', site: p.source_id, url: p.series_url, newest_at_least: Number(p.chapter_number) }]);
+    }
     return { series: found.series, chapter: found.chapter };
 }
 
@@ -1079,6 +1088,10 @@ async function uploadJob(job, series, chapter, settings, { skipTitle = null } = 
     }
     if (contentId) {
         const uploaded = await uploadChapter({ series, chapter, contentId, episodeNumber: p.chapter_number });
+        // A title this worker just added to Montoon: its source is known from now on.
+        if (!job.content_id) {
+            await reportSources([{ content_id: contentId, state: 'found', site: p.source_id, url: p.series_url, newest_at_least: Number(p.chapter_number) }]);
+        }
         if (uploaded.exists) {
             removeLocalChapter(series, chapter);
             summary = { worker: WORKER, skipped: 'episode already on Montoon' };
@@ -1452,13 +1465,14 @@ async function titleToTranslate(query) {
             fail(`"${existing.title || existing.title_mn}" (#${existing.id}) is an old translation; new episodes aren't added to those.`);
         }
         let found = null;
-        await syncMontoon({
+        const read = await syncMontoon({
             onlyId: existing.id,
             from: EPISODE_SITES,
             format: 'images',
             dryRun: true,
             onChecked: checked => { found = checked; },
         }, DIRS.downloads);
+        await reportSources(read.sourceChecks);
         if (!found) fail(`Couldn't read "${existing.title || existing.title_mn}" on ${EPISODE_SITES}. Link it with: download --montoon --link ${existing.id} <series url>`);
         return { site: found.site, url: found.url, title: existing.title || existing.title_mn, chapters: found.chapters, contentId: existing.id, workerTitleId: null };
     }
