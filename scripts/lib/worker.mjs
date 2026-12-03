@@ -1059,12 +1059,13 @@ async function uploadJob(job, series, chapter, settings, { skipTitle = null } = 
     if (!files.length) throw new Error('The translator produced no pages.');
 
     if (p.replace_episode_id) {
-        const fixed = await replaceEpisode({ series, chapter, episodeId: p.replace_episode_id, reportIds: p.report_ids || [] });
+        const fixed = await replaceEpisode({ series, chapter, episodeId: p.replace_episode_id, reportIds: p.report_ids || [], renew: Boolean(p.renew) });
         // Not `episode_id`: completing a job with one schedules a new episode's release.
         await mt('POST', `/jobs/${job.id}/complete`, { worker: WORKER, result: {
             worker: WORKER, title: series, replaced_episode_id: fixed.episodeId, pages: fixed.pages, bytes: fixed.bytes, reports_resolved: fixed.reportsResolved,
+            ...(p.renew ? { renewed: true } : {}),
         } });
-        log(c.green(`  ✔ ${p.title} episode ${p.chapter_number} fixed (job #${job.id}).`));
+        log(c.green(`  ✔ ${p.title} episode ${p.chapter_number} ${p.renew ? 'renewed' : 'fixed'} (job #${job.id}).`));
         return { contentId: job.content_id, titleError: skipTitle };
     }
 
@@ -1173,15 +1174,19 @@ async function processBatch(jobs, settings = null) {
             if (isStopping()) break;
             items.sort((a, b) => Number(a.job.payload.chapter_number) - Number(b.job.payload.chapter_number));
             const fresh = items.filter(i => !kept.includes(i));
-            // Complaint fixes and new chapters are translated in separate runs (fixes redo everything).
-            for (const fix of [true, false]) {
-                const group = fresh.filter(i => Boolean(i.job.payload.replace_episode_id) === fix);
+            // Complaint fixes, renewals and new chapters are translated in separate runs
+            // (fixes redo everything with the polish pass; renewals are fresh downloads,
+            // translated like new chapters).
+            const modeOf = p => (p.replace_episode_id ? (p.renew ? 'renew' : 'fix') : 'new');
+            const labels = { fix: 'Re-translating (complaint fix)', renew: 'Re-translating (renewal)', new: 'Translating' };
+            for (const mode of ['fix', 'renew', 'new']) {
+                const group = fresh.filter(i => modeOf(i.job.payload) === mode);
                 if (!group.length || isStopping()) continue;
                 say('');
-                log(`  ${c.cyan('✎')} ${fix ? 'Re-translating (complaint fix)' : 'Translating'} ${series}: ${group.map(i => i.chapter).join(', ')}…`);
+                log(`  ${c.cyan('✎')} ${labels[mode]} ${series}: ${group.map(i => i.chapter).join(', ')}…`);
                 const started = Date.now();
                 try {
-                    await translateChapters(series, group.map(i => i.chapter), { fix });
+                    await translateChapters(series, group.map(i => i.chapter), { fix: mode === 'fix' });
                     log(`  ${c.gray(`↳ Translated ${count(group.length, 'chapter')} in ${Math.round((Date.now() - started) / 1000)} s`)}`);
                 } catch (error) {
                     for (const { job } of group) await fail(job, error);
@@ -1427,6 +1432,8 @@ export async function runWorker(opts) {
 
 /** Priority of download --translate jobs: above admin requests (200) and everything the planner queues. */
 const TRANSLATE_PRIORITY = 300;
+/** Priority of download --renew jobs: after new episodes (6–100) and new titles (60), so readers' next episodes come first. */
+const RENEW_PRIORITY = 40;
 
 /**
  * The Montoon title a query names: its ID, or exactly its English or
@@ -1566,18 +1573,7 @@ export async function translateTitle(opts) {
             data: { source_id: target.site.id, url: target.url, content_id: target.contentId },
         });
 
-        const keys = new Set(jobs.map(j => j.key));
-        for (;;) {
-            if (isStopping()) break;
-            const claimed = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, keys: [...keys] })).data;
-            if (claimed.some(job => !keys.has(job.key))) {
-                // An older server ignores `keys` and hands out anything: give it all back.
-                await Promise.all(claimed.map(job => mt('POST', `/jobs/${job.id}/fail`, { worker: WORKER, error: 'Handed back: this server cannot claim one title\'s jobs.' }).catch(() => {})));
-                fail('The Montoon backend cannot claim one title\'s jobs yet. Deploy it, then run this again (the jobs stay queued for every worker meanwhile).');
-            }
-            if (!claimed.length) break;
-            done += await processBatch(claimed, settings);
-        }
+        done += await workOnKeys(new Set(jobs.map(j => j.key)), settings);
     } finally {
         stopEngine();
         await flushEvents().catch(() => {});
@@ -1585,4 +1581,121 @@ export async function translateTitle(opts) {
     say('');
     log(c.bold(`Done: ${count(done, 'chapter')} translated and uploaded on this PC.`));
     say(c.gray('  Chapters that failed, or that another worker is still on, stay in the queue and any worker retries them. See download --work --status.'));
+}
+
+/** Claims and processes only these jobs (one title's), until none is left. Returns chapters done. */
+async function workOnKeys(keys, settings) {
+    let done = 0;
+    for (;;) {
+        if (isStopping()) break;
+        const claimed = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, keys: [...keys] })).data;
+        if (claimed.some(job => !keys.has(job.key))) {
+            // An older server ignores `keys` and hands out anything: give it all back.
+            await Promise.all(claimed.map(job => mt('POST', `/jobs/${job.id}/fail`, { worker: WORKER, error: 'Handed back: this server cannot claim one title\'s jobs.' }).catch(() => {})));
+            fail('The Montoon backend cannot claim one title\'s jobs yet. Deploy it, then run this again (the jobs stay queued for every worker meanwhile).');
+        }
+        if (!claimed.length) break;
+        done += await processBatch(claimed, settings);
+    }
+    return done;
+}
+
+// ------------------------------------------------- renew an old translation
+
+/**
+ * download --renew "<title or Montoon ID>"
+ *
+ * Re-translates every episode of a Montoon title that this engine didn't
+ * make (Montoon records the engine per episode) and replaces its pages in
+ * place: release state, access and price stay; the new pages are live at
+ * once and the old ones are deleted. When no old episode is left, Montoon
+ * marks the title as a renewed translation. The jobs go into the shared
+ * queue (priority RENEW_PRIORITY, after new episodes), this worker works on
+ * them right away, and other workers help when they have nothing more urgent.
+ */
+export async function renewTitle(opts) {
+    const query = String(opts.renew || '').trim();
+    if (!query) fail('Usage: download --renew "<title or Montoon ID>"');
+    montoonConfig();
+
+    installStopHandler();
+    writePidFile();
+    process.once('exit', removePidFile);
+    const stopEngine = await ensureServer();
+    writePidFile();
+    let done = 0;
+    try {
+        const { settings } = (await mt('POST', '/heartbeat', { worker: WORKER, info: { platform: process.platform, done } })).data;
+        const titles = await fetchMontoonTitles(montoonConfig(), '?renewed=all');
+        const title = montoonTitleFor(query, titles) || fail(`No Montoon title is called "${query}". Use its exact name or its Montoon ID.`);
+        const name = title.title || title.title_mn;
+
+        let info;
+        try {
+            info = (await mt('GET', `/contents/${title.id}/episodes`, undefined, { waitOffline: false })).data;
+        } catch (error) {
+            if (/could not be found|is not available|HTTP 404/i.test(error.message)) {
+                fail('montoon.mn runs an older backend that doesn\'t record which engine made each episode. Deploy montoon_backend and run its migrations, then run this again.');
+            }
+            throw error;
+        }
+        let old = info.episodes.filter(e => e.translation_engine !== info.engine);
+        say(c.bold(c.cyan(`▶ ${name} (Montoon #${title.id}${title.translation_renewed ? '' : ', old translation'}): ${count(info.episodes.length, 'episode')}, `
+            + `${count(info.episodes.length - old.length, 'episode')} already from this engine, ${count(old.length, 'old episode')}`)));
+        if (opts.range) {
+            const [from, to] = opts.range;
+            old = old.filter(e => e.episode_number >= Math.min(from, to) && e.episode_number <= Math.max(from, to));
+        }
+        if (!old.length) {
+            say(c.green(opts.range ? '✓ No old episodes in that range.' : '✓ Nothing to renew: every episode is from this engine.'));
+            return;
+        }
+        const byNumber = new Map(old.map(e => [Number(e.episode_number), e]));
+        say(c.gray(`  ↳ To renew: episode ${describeNumbers([...byNumber.keys()])}`));
+
+        const keys = new Set();
+        const totals = await syncMontoon({
+            onlyId: title.id,
+            includeOld: true,
+            from: EPISODE_SITES,
+            format: 'images',
+            dryRun: Boolean(opts.dryRun),
+            wanted: () => new Set(byNumber.keys()),
+            wantedLabel: 'old',
+            enqueue: ({ site, url, chapters }) => {
+                const jobs = chapters.map(chapter => {
+                    const episode = byNumber.get(chapter.number);
+                    const job = chapterJob({ site, url, chapter, title: name, contentId: title.id, priority: RENEW_PRIORITY, reason: 'renewal' });
+                    // Its own key: the chapter's original job (if any) is long done.
+                    job.key = `renew:${episode.episode_id}`;
+                    job.payload.replace_episode_id = episode.episode_id;
+                    job.payload.renew = true;
+                    keys.add(job.key);
+                    return job;
+                });
+                return queueJobs(jobs);
+            },
+        }, DIRS.downloads);
+        if (opts.dryRun) {
+            say(c.gray('  Dry run: nothing queued.'));
+            return;
+        }
+        if (!keys.size) {
+            if (totals.notFoundTitles.length || totals.failedTitles.length) {
+                fail(`Couldn't read "${name}" on ${EPISODE_SITES}. Link it with: download --montoon --link ${title.id} <series url>`);
+            }
+            say(c.yellow('■ None of the old episodes is on the source site, so nothing was queued.'));
+            return;
+        }
+        logEvent('note', `${WORKER}: renewing "${name}" (${count(keys.size, 'old episode')}) with download --renew`, {
+            data: { content_id: title.id, episodes: keys.size },
+        });
+        say(c.gray('  ↳ Working on them here now; failed ones stay in the queue for any worker (or Retry in admin).'));
+        done += await workOnKeys(keys, settings);
+    } finally {
+        stopEngine();
+        await flushEvents().catch(() => {});
+    }
+    say('');
+    log(c.bold(`Done: ${count(done, 'episode')} renewed on this PC.`));
 }

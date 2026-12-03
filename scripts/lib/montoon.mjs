@@ -195,15 +195,18 @@ export async function syncMontoon(opts, outDir) {
     const config = montoonConfig();
 
     say(c.bold(c.cyan(`▶ Fetching titles from ${config.host}…`)));
-    let titles = await fetchMontoonTitles(config);
+    // includeOld (download --renew): old translations too, to replace their episodes.
+    let titles = await fetchMontoonTitles(config, opts.includeOld ? '?renewed=all' : '');
     // Old (v1) translations are being taken down: only renewed ones get new
     // episodes. The server already filters; this also covers an older server.
     if (titles.length && !('translation_renewed' in titles[0])) {
         fail('The Montoon server is running an older sync endpoint that cannot tell renewed translations apart. Deploy the backend, then run this again.');
     }
-    const dropped = titles.filter(t => !t.translation_renewed).length;
-    titles = titles.filter(t => t.translation_renewed);
-    say(`  ${c.bold(titles.length)} comics with a renewed translation.${dropped ? c.gray(` ${dropped} old translations skipped.`) : ''}`);
+    if (!opts.includeOld) {
+        const dropped = titles.filter(t => !t.translation_renewed).length;
+        titles = titles.filter(t => t.translation_renewed);
+        say(`  ${c.bold(titles.length)} comics with a renewed translation.${dropped ? c.gray(` ${dropped} old translations skipped.`) : ''}`);
+    }
     if (opts.onlyId !== undefined) {
         titles = titles.filter(t => String(t.id) === String(opts.onlyId));
     } else if (opts.only) {
@@ -447,7 +450,7 @@ export async function syncMontoon(opts, outDir) {
                 const fresh = numbered.filter(ch => (wanted ? wanted.has(ch.number) : ch.number > have)).sort((a, b) => a.number - b.number);
                 if (wanted) {
                     const missing = [...wanted].filter(n => !fresh.some(ch => ch.number === n));
-                    if (missing.length) say(c.yellow(`  ⚠ Not on ${target.site.title}: episode ${describeNumbers(missing)}. Fix those by hand.`));
+                    if (missing.length) say(c.yellow(`  ⚠ Not on ${target.site.title}: episode ${describeNumbers(missing)}. ${opts.wantedLabel === 'old' ? 'Those keep their old translation.' : 'Fix those by hand.'}`));
                     opts.onMissing?.({ title: t, numbers: missing });
                 }
                 say(c.gray(`  ↳ ${target.site.title} has ${chapters.length} chapters${newest !== null ? `, newest is ${newest}` : ''}.`));
@@ -462,7 +465,7 @@ export async function syncMontoon(opts, outDir) {
                 }
                 const plural = fresh.length === 1 ? 'episode' : 'episodes';
                 totals.withNew++;
-                say(c.bold(c.yellow(`  ★ ${fresh.length} ${opts.wanted ? "reported" : "new"} ${plural} found: ${describeNumbers(fresh.map(ch => ch.number))}`)));
+                say(c.bold(c.yellow(`  ★ ${fresh.length} ${opts.wanted ? (opts.wantedLabel || 'reported') : 'new'} ${plural} found: ${describeNumbers(fresh.map(ch => ch.number))}`)));
                 if (opts.dryRun) {
                     totals.pending += fresh.length;
                     totals.updated++;
@@ -508,7 +511,7 @@ export async function syncMontoon(opts, outDir) {
     say('');
     say(c.bold(c.cyan('▶ Summary')));
     if (opts.enqueue) {
-        say(`  ${c.bold(c.green(count(totals.updated, 'title')))} with ${c.bold(c.yellow(count(totals.pending, opts.wanted ? 'reported episode' : 'new episode')))} handed to the job queue.`);
+        say(`  ${c.bold(c.green(count(totals.updated, 'title')))} with ${c.bold(c.yellow(count(totals.pending, opts.wanted ? `${opts.wantedLabel || 'reported'} episode` : 'new episode')))} handed to the job queue.`);
     } else if (opts.dryRun) {
         say(`  ${c.bold(c.green(count(totals.updated, 'title')))} with ${c.bold(c.yellow(count(totals.pending, 'new episode')))} waiting.`);
     } else {

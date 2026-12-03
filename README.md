@@ -126,6 +126,21 @@ npm run download -- --translate "solo leveling" --dry-run        # only show wha
 - **Not on Montoon:** translates every chapter, and the title is created on Montoon with its first chapter.
 - No planning and no other titles. It runs even while workers are paused.
 
+## Renew a title: `--renew "<title>"`
+
+Montoon records which engine made each episode. `--renew` re-translates every episode of a title that this engine didn't make, and replaces its pages in place.
+
+```bash
+npm run download -- --renew "solo leveling" --dry-run        # which episodes are old
+npm run download -- --renew "solo leveling"                  # renew all of them
+npm run download -- --renew 1006 --chapters 1-40             # by Montoon ID, only 1-40
+```
+
+- Each old episode is found on its source site by number, downloaded again and translated like a new chapter (in order, with the title's glossary). Its pages are then swapped: release state, access and price stay, the new pages are live at once (no Fix Review), and the old pages are deleted.
+- When no old episode is left, the title becomes a renewed translation, so it gets new episodes and complaint fixes from then on.
+- The jobs go into the shared queue at priority 40, after new episodes and new titles. This PC works on them right away, and other workers help when they have nothing more urgent. A renewal that fails for good stays in the queue as failed: retry it from the admin worker page.
+- Episodes the source site doesn't have keep their old translation; the log lists them.
+
 ## Stopping
 
 **Ctrl+C** in the worker's window stops everything right away:

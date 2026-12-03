@@ -108,8 +108,10 @@ async function putPages(targets, dir, files, indent) {
  * Complaint fix: replaces the pages of an existing Montoon episode with a
  * fresh translation, in place (its release state, access and price stay), and
  * resolves the reports it answers. The old pages are kept on Montoon for undo.
+ * renew (download --renew): an older translation replaced by this engine's;
+ * live at once, no Fix Review, the old pages are deleted.
  */
-export async function replaceEpisode({ series, chapter, episodeId, reportIds = [], keep = false, indent = '  ' }) {
+export async function replaceEpisode({ series, chapter, episodeId, reportIds = [], renew = false, keep = false, indent = '  ' }) {
     const { dir, files } = translatedPages(series, chapter);
     if (!files.length) throw new Error(`No translated pages in ${dir}. Translate the chapter first.`);
     log(`${indent}${c.cyan('⇪')} Replacing the pages of Montoon episode #${episodeId} with ${c.bold(`${series} ${chapter}`)} ${c.gray(`(${files.length} pages)`)}`);
@@ -119,8 +121,14 @@ export async function replaceEpisode({ series, chapter, episodeId, reportIds = [
         paths: prepared.files.map(f => f.path),
         report_ids: reportIds,
         worker: workerName(),
+        ...(renew ? { renew: true } : {}),
     }, { waitOffline: false })).data;
-    log(`${indent}${c.green(`✔ Episode ${result.episode_number} of "${prepared.content.title}" replaced`)} ${c.gray(`(${result.pages} pages; ${result.reports_resolved} complaint${result.reports_resolved === 1 ? '' : 's'} resolved; old pages kept for undo)`)}`);
+    if (renew) {
+        log(`${indent}${c.green(`✔ Episode ${result.episode_number} of "${prepared.content.title}" renewed`)} ${c.gray(`(${result.pages} pages, live now; old pages deleted)`)}`);
+        if (result.title_renewed) log(`${indent}${c.green(`✔ No old episodes left: "${prepared.content.title}" is now a renewed translation.`)}`);
+    } else {
+        log(`${indent}${c.green(`✔ Episode ${result.episode_number} of "${prepared.content.title}" replaced`)} ${c.gray(`(${result.pages} pages; ${result.reports_resolved} complaint${result.reports_resolved === 1 ? '' : 's'} resolved; old pages kept for undo)`)}`);
+    }
     const saved = await saveTranslationData({
         series, chapter, contentId: prepared.content.id ?? null, episodeId, episodeNumber: result.episode_number ?? null, replaces: true, indent,
     });
