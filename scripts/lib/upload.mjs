@@ -14,6 +14,7 @@ import path from 'node:path';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { ROOT, c, sleep, status } from './cli.mjs';
 import { log, mt, workerName } from './montoon-api.mjs';
+import { sendTranslationData } from './translation-data.mjs';
 
 const STORAGE = process.env.STORAGE_PATH ? path.resolve(ROOT, process.env.STORAGE_PATH) : path.join(ROOT, 'storage');
 export const DIRS = {
@@ -39,10 +40,14 @@ export const numberFromFolder = chapter => {
     return m ? Number(m[1]) : NaN;
 };
 
-/** Removes a chapter's local folders (and empty series folders, except the glossary's). */
-export function removeLocalChapter(series, chapter) {
+/**
+ * Removes a chapter's local folders (and empty series folders, except the glossary's).
+ * keepWork leaves the OCR/text data (translation-work) in place.
+ */
+export function removeLocalChapter(series, chapter, { keepWork = false } = {}) {
     const removed = [];
     for (const [kind, root] of Object.entries(DIRS)) {
+        if (keepWork && kind === 'work') continue;
         const dir = path.join(root, series, chapter);
         if (existsSync(dir)) {
             rmSync(dir, { recursive: true, force: true });
@@ -54,6 +59,21 @@ export function removeLocalChapter(series, chapter) {
         }
     }
     return removed;
+}
+
+/**
+ * Saves the chapter's text (OCR, draft, glossary) to Montoon's Translation Review.
+ * Never fails the upload: returns false when it couldn't, so the caller keeps the
+ * chapter's translation-work folder and the data isn't lost.
+ */
+async function saveTranslationData(args) {
+    try {
+        await sendTranslationData(args);
+        return true;
+    } catch (error) {
+        log(`${args.indent}${c.yellow(`⚠ Couldn't save the text to Translation Review: ${error.message}. Kept storage/translation-work/${args.series}/${args.chapter}/ so it isn't lost.`)}`);
+        return false;
+    }
 }
 
 const fileSpecs = files => files.map(f => ({ ext: path.extname(f).slice(1).toLowerCase(), content_type: TYPES[path.extname(f).toLowerCase()] }));
@@ -101,8 +121,11 @@ export async function replaceEpisode({ series, chapter, episodeId, reportIds = [
         worker: workerName(),
     }, { waitOffline: false })).data;
     log(`${indent}${c.green(`✔ Episode ${result.episode_number} of "${prepared.content.title}" replaced`)} ${c.gray(`(${result.pages} pages; ${result.reports_resolved} complaint${result.reports_resolved === 1 ? '' : 's'} resolved; old pages kept for undo)`)}`);
+    const saved = await saveTranslationData({
+        series, chapter, contentId: prepared.content.id ?? null, episodeId, episodeNumber: result.episode_number ?? null, replaces: true, indent,
+    });
     if (!keep) {
-        const removed = removeLocalChapter(series, chapter);
+        const removed = removeLocalChapter(series, chapter, { keepWork: !saved });
         if (removed.length) log(`${indent}${c.gray(`↳ Removed local copies: ${removed.join(', ')}`)}`);
     }
     return { episodeId, pages: files.length, bytes, reportsResolved: result.reports_resolved };
@@ -145,9 +168,10 @@ export async function uploadChapter({ series, chapter, contentId, episodeNumber,
         worker: workerName(),
     }, { waitOffline: false })).data;
     log(`${indent}${c.green(`✔ Created episode #${episode.episode_id} "${episode.title}"`)} ${c.gray('as an unreleased draft. Release or schedule it in Montoon admin.')}`);
+    const saved = await saveTranslationData({ series, chapter, contentId, episodeId: episode.episode_id, episodeNumber: number, indent });
 
     if (!keep) {
-        const removed = removeLocalChapter(series, chapter);
+        const removed = removeLocalChapter(series, chapter, { keepWork: !saved });
         if (removed.length) log(`${indent}${c.gray(`↳ Removed local copies: ${removed.join(', ')}`)}`);
     }
     return { episodeId: episode.episode_id, pages: files.length, bytes };
