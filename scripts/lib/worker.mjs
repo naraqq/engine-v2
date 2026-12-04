@@ -1018,7 +1018,7 @@ async function downloadJob(job) {
 }
 
 /** The engine's folder name for a series (SanitizeFileName in src/engine/StorageController.ts). */
-function seriesFolder(title) {
+export function seriesFolder(title) {
     const lookup = { '<': '＜', '>': '＞', ':': '꞉', '"': '＂', '/': '／', '\\': '＼', '|': '｜', '?': '？', '*': '＊', '~': '～' };
     return String(title)
         .replace(/[\u0000-\u001F\u007F-\u009F]/gu, '')
