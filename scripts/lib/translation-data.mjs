@@ -1,5 +1,6 @@
 /**
- * Sends a translated chapter's text to Montoon (/v2/worker/translations) so it
+ * Sends a translated chapter's text lines (EN + MN; skipped SFX/noise left out)
+ * to Montoon (/v2/worker/translations) so it
  * can be reviewed in admin → Translation Review and used as training data:
  * raw OCR, the source as the translation step corrected it, the Mongolian
  * draft, the block kind, the page and the series glossary.
@@ -42,6 +43,9 @@ export function chapterSegments(series, chapter) {
             const raw = (r.ocr || []).map(l => l.text).join('\n').trim();
             const clean = (r.lines || []).join('\n').trim();
             if (!raw && !clean) continue;
+            // Only real lines: sound effects, credits and OCR noise ("skip") and anything
+            // left untranslated aren't stored, so the table is just EN ↔ MN pairs.
+            if (r.type === 'skip' || !r.translation?.some(t => t?.trim())) continue;
             segments.push({
                 page: i + 1,
                 ref: String(r.id || '').slice(0, 64) || null,
