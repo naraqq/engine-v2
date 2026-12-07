@@ -1109,6 +1109,12 @@ async function uploadJob(job, series, chapter, settings, { skipTitle = null } = 
 }
 
 /**
+ * A planner complaint fix (priority 170–199). Admin "send to engine" fixes
+ * (250) come with either kind of claim, so they don't count.
+ */
+const isComplaintFix = job => job.priority >= 170 && job.priority < 200;
+
+/**
  * One claim of jobs: download each chapter, translate each title's chapters
  * together (one translator run, chapters in order), then upload them one by
  * one. A job that fails is reported on its own; the rest carry on.
@@ -1354,11 +1360,13 @@ export async function runWorker(opts) {
     writePidFile();
     let idle = false, paused = false, done = 0, lastRequestCheck = 0;
     let scope = null, scopeAt = 0;
-    logEvent('worker', `${WORKER} started${genre ? ` (${genre.slug} only)` : ''}${opts.noPlan ? ' (jobs only, no planning)' : ''}`);
+    let fixTurn = true, warnedKind = false;
+    const kindNote = opts.fixesOnly ? ' (complaint fixes only)' : opts.noFixes ? ' (no complaint fixes)' : '';
+    logEvent('worker', `${WORKER} started${genre ? ` (${genre.slug} only)` : ''}${opts.noPlan ? ' (jobs only, no planning)' : ''}${kindNote}`);
     try {
         if (opts.fixReports) {
             const result = await planFixes({ genre });
-            log(c.bold(c.cyan(`▶ Complaints: ${count(result.queued ?? 0, 'reported episode')} queued for a fix, ahead of new episodes.`)));
+            log(c.bold(c.cyan(`▶ Complaints: ${count(result.queued ?? 0, 'reported episode')} queued for a fix, taking turns with new episodes.`)));
         }
         if (opts.growTitles) {
             const { settings } = (await mt('POST', '/heartbeat', { worker: WORKER, info: { platform: process.platform, done } })).data;
@@ -1399,8 +1407,19 @@ export async function runWorker(opts) {
             await handleFixRequests().catch(error => log(c.red(`✖ Admin fix requests failed: ${error.message}`)));
 
             if (isStopping()) break;
-            const claimed = await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, ...(scope || {}) });
-            const jobs = claimed.data;
+            // Complaint fixes and everything else take turns, so a long run of
+            // fixes never holds up new episodes. --fixes-only / --no-fixes: one kind.
+            const kinds = opts.fixesOnly ? ['fixes'] : opts.noFixes ? ['other'] : fixTurn ? ['fixes', 'other'] : ['other', 'fixes'];
+            let jobs = [], kind = null;
+            for (kind of kinds) {
+                jobs = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, kind, ...(scope || {}) })).data;
+                if (jobs.length) break;
+            }
+            if (jobs.length) fixTurn = kind !== 'fixes';
+            if (kind === 'other' && !warnedKind && jobs.some(isComplaintFix)) {
+                warnedKind = true;
+                log(c.yellow('⚠ montoon.mn runs an older backend: complaint fixes still go first. Deploy montoon_backend to take turns with new episodes.'));
+            }
             if (scope && jobs.some(j => !scope.content_ids.includes(j.content_id) && !scope.worker_title_ids.includes(j.worker_title_id))) {
                 // An older server ignores the filter and hands out anything: give it all back.
                 await Promise.all(jobs.map(job => mt('POST', `/jobs/${job.id}/fail`, { worker: WORKER, error: `Handed back: this server cannot claim ${genre.slug} jobs only.` }).catch(() => {})));

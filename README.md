@@ -31,7 +31,9 @@ Every command is `npm run download -- <options>`. `npm run download -- --help` l
 | I want to… | Command |
 | --- | --- |
 | Run nonstop: plan, then download, translate and upload whatever is queued | `--work` |
-| Fix the episodes readers complained about first, then keep working | `--fix-reports` |
+| Queue fixes for the episodes readers complained about now, then keep working | `--fix-reports` |
+| New episodes only, never complaint fixes (another PC fixes them) | `--work --no-fixes` |
+| Complaint fixes only (an extra PC clearing complaints) | `--work --fixes-only` |
 | See which complaints would be fixed, without doing anything | `--fix-reports --dry-run` |
 | Push new titles (under 30 episodes) to the front, then keep working | `--grow-titles` |
 | Plan once, finish the whole queue, then exit | `--work --once` |
@@ -58,13 +60,13 @@ On each round the worker:
    - **new episodes:** queues the chapters each Montoon title is missing on its source site;
    - **new titles:** picks titles from Asura Scans trending and latest and from reader requests, up to the daily limit, and queues their first chapters.
 3. **Handles admin requests**: the *Translate a title* box on the admin page, checked every 2 minutes.
-4. **Claims 3 jobs**, then downloads, translates and uploads them. Chapters of the same title are translated together, so names and context carry over.
+4. **Claims 3 jobs**, then downloads, translates and uploads them. Chapters of the same title are translated together, so names and context carry over. Complaint fixes and everything else **take turns**: one round of fixes, then one round of the rest, so new episodes keep coming however many complaints are queued. When one kind runs out, the worker takes the other.
 
 New episodes are uploaded as **unreleased drafts**. Montoon schedules their release.
 
 ### What runs first
 
-Each job has a priority. The worker always takes the highest tier that has jobs:
+Each job has a priority. Complaint fixes (tier 2) take turns with tiers 3 and 4 (see step 4 above); tier 1 comes first in either turn. Otherwise the worker always takes the highest tier that has jobs:
 
 | Tier | Priority | Jobs | Stays on one title? |
 | --- | --- | --- | --- |

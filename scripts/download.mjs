@@ -48,9 +48,11 @@ const HELP = `Download a series, what's trending, or new episodes for Montoon.
   download --fix-reports                fix episodes readers complained about (unreadable or wrong
                                         translation, bad images…) on renewed titles, most complaints
                                         first: re-download, re-translate from scratch and replace their
-                                        pages on Montoon, ahead of new episodes; then work as --work.
-                                        --dry-run only lists them. (Every plan checks too.)
+                                        pages on Montoon, taking turns with new episodes; then work as
+                                        --work. --dry-run only lists them. (Every plan checks too.)
   download --work --no-plan             only take jobs, never plan
+  download --work --no-fixes            never take complaint fixes: new episodes only (another PC fixes)
+  download --work --fixes-only          only take complaint fixes (an extra PC clearing complaints)
   download --work --genre drama         one genre only: plans new episodes of Montoon's drama titles,
                                         picks only new drama titles, and takes only their jobs
                                         (slug, English or Mongolian name, e.g. romance, action, "Драма")
@@ -91,7 +93,7 @@ function parseArgs(argv) {
     const takesValue = new Set(['source', 'latest', 'chapters', 'format', 'out', 'only', 'link', 'unlink', 'from', 'limit', 'upload', 'preview-title', 'to', 'episode', 'title', 'translate', 'renew', 'genre', 'first']);
     const flags = {
         help: 'help', list: 'list', all: 'all', 'dry-run': 'dryRun', montoon: 'montoon', 'renew-free': 'renewFree', 'include-old': 'includeOld',
-        work: 'work', once: 'once', keep: 'keep', 'no-plan': 'noPlan', plan: 'planNow', 'grow-titles': 'growTitles', 'fix-reports': 'fixReports', status: 'status', pause: 'pause', resume: 'resume', stop: 'stop',
+        work: 'work', once: 'once', keep: 'keep', 'no-plan': 'noPlan', plan: 'planNow', 'grow-titles': 'growTitles', 'fix-reports': 'fixReports', 'no-fixes': 'noFixes', 'fixes-only': 'fixesOnly', status: 'status', pause: 'pause', resume: 'resume', stop: 'stop',
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -245,7 +247,8 @@ async function main() {
     if (opts.renew !== undefined) return renewTitle(opts);
     if (opts.renewFree) return renewFreeEpisodes(opts);
     if (opts.fixReports && opts.dryRun) return showFixes(opts);
-    if (opts.growTitles || opts.fixReports) opts.work = true;
+    if (opts.noFixes && (opts.fixesOnly || opts.fixReports)) fail('--no-fixes never takes complaint fixes: leave out --fixes-only and --fix-reports.');
+    if (opts.growTitles || opts.fixReports || opts.noFixes || opts.fixesOnly) opts.work = true;
     if (opts.work) {
         if (opts.status) return workerStatus();
         if (opts.pause || opts.resume) return setWorkerEnabled(Boolean(opts.resume));
