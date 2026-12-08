@@ -75,10 +75,13 @@ async function maybePlan(settings, opts, genre = null) {
     say('');
     log(c.bold(c.cyan(`▶ Planning${genre ? ` ${genre.slug} only` : ''} (this worker holds the ${name} lock; next plan in ${settings.plan_every_minutes} min)`)));
     const summary = genre ? { genre: genre.slug } : {};
-    try {
-        summary.fixes = await planFixes({ genre });
-    } catch (error) {
-        log(c.red(`✖ Complaint check failed: ${error.message}`));
+    // --new-only: leave complaints for a normal plan; don't queue fixes nobody here takes.
+    if (!opts.newOnly) {
+        try {
+            summary.fixes = await planFixes({ genre });
+        } catch (error) {
+            log(c.red(`✖ Complaint check failed: ${error.message}`));
+        }
     }
     try {
         summary.episodes = await planEpisodes(settings, { genre });
@@ -1361,7 +1364,7 @@ export async function runWorker(opts) {
     let idle = false, paused = false, done = 0, lastRequestCheck = 0;
     let scope = null, scopeAt = 0;
     let fixTurn = true, warnedKind = false;
-    const kindNote = opts.fixesOnly ? ' (complaint fixes only)' : opts.noFixes ? ' (no complaint fixes)' : '';
+    const kindNote = opts.fixesOnly ? ' (complaint fixes only)' : opts.newOnly ? ' (new episodes only: no complaint fixes, no renewals)' : opts.noFixes ? ' (no complaint fixes)' : '';
     logEvent('worker', `${WORKER} started${genre ? ` (${genre.slug} only)` : ''}${opts.noPlan ? ' (jobs only, no planning)' : ''}${kindNote}`);
     try {
         if (opts.fixReports) {
@@ -1409,14 +1412,17 @@ export async function runWorker(opts) {
             if (isStopping()) break;
             // Complaint fixes and everything else take turns, so a long run of
             // fixes never holds up new episodes. --fixes-only / --no-fixes: one kind.
-            const kinds = opts.fixesOnly ? ['fixes'] : opts.noFixes ? ['other'] : fixTurn ? ['fixes', 'other'] : ['other', 'fixes'];
+            const kinds = opts.fixesOnly ? ['fixes'] : opts.newOnly ? ['new'] : opts.noFixes ? ['other'] : fixTurn ? ['fixes', 'other'] : ['other', 'fixes'];
             let jobs = [], kind = null;
             for (kind of kinds) {
-                jobs = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, kind, ...(scope || {}) })).data;
+                jobs = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, kind, ...(scope || {}) }).catch(error => {
+                    if (kind === 'new' && /kind/i.test(error.message)) fail('montoon.mn cannot skip renewals yet. Deploy montoon_backend, then run --new-only again.');
+                    throw error;
+                })).data;
                 if (jobs.length) break;
             }
             if (jobs.length) fixTurn = kind !== 'fixes';
-            if (kind === 'other' && !warnedKind && jobs.some(isComplaintFix)) {
+            if ((kind === 'other' || kind === 'new') && !warnedKind && jobs.some(isComplaintFix)) {
                 warnedKind = true;
                 log(c.yellow('⚠ montoon.mn runs an older backend: complaint fixes still go first. Deploy montoon_backend to take turns with new episodes.'));
             }

@@ -34,6 +34,7 @@ Every command is `npm run download -- <options>`. `npm run download -- --help` l
 | Queue fixes for the episodes readers complained about now, then keep working | `--fix-reports` |
 | New episodes only, never complaint fixes (another PC fixes them) | `--work --no-fixes` |
 | Complaint fixes only (an extra PC clearing complaints) | `--work --fixes-only` |
+| New episodes and new titles only: no complaint fixes, no renewals (doesn't even queue fixes when it plans) | `--work --new-only` |
 | See which complaints would be fixed, without doing anything | `--fix-reports --dry-run` |
 | Push new titles (under 30 episodes) to the front, then keep working | `--grow-titles` |
 | Plan once, finish the whole queue, then exit | `--work --once` |
