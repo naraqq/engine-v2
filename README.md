@@ -61,7 +61,7 @@ On each round the worker:
    - **new episodes:** queues the chapters each Montoon title is missing on its source site;
    - **new titles:** picks titles from Asura Scans trending and latest and from reader requests, up to the daily limit, and queues their first chapters.
 3. **Handles admin requests**: the *Translate a title* box on the admin page, checked every 2 minutes.
-4. **Claims 3 jobs**, then downloads, translates and uploads them. Chapters of the same title are translated together, so names and context carry over. Complaint fixes and everything else **take turns**: one round of fixes, then one round of the rest, so new episodes keep coming however many complaints are queued. When one kind runs out, the worker takes the other.
+4. **Claims up to 3 chapters of one title** (`WORKER_BATCH_CHAPTERS`), then downloads, translates and uploads them. They're translated together in one run, so names and context carry over and fewer requests are sent. A title with only one queued chapter is claimed on its own. Complaint fixes and everything else **take turns**: one round of fixes per 3 rounds of the rest (`WORKER_NEW_PER_FIX`), so new episodes keep coming however many complaints are queued. When one kind runs out, the worker takes the other.
 
 New episodes are uploaded as **unreleased drafts**. Montoon schedules their release.
 
@@ -89,6 +89,7 @@ Every plan does this too, so a normal `--work` worker fixes complaints on its ow
 
 - It reads the open complaints from Montoon that a fresh translation can fix: unreadable or wrong translation, poor, broken or wrong images, missing pages, wrong order, and missing episode. Complaints marked *other* are left for a person.
 - Only renewed titles are fixed. Old (v1) translations are skipped.
+- Only episodes with **2 or more complaints** are fixed on their own (`WORKER_FIX_MIN_COMPLAINTS`). A single complaint waits for a second one; an admin can send any episode to the engine from Translation Reports.
 - Each reported episode is found on the title's source site by its episode number. It's then re-downloaded and **re-translated from scratch**, with fresh OCR and the extra "native editor" polish pass.
 - The episode's pages are **replaced in place**, and the change is live right away. Release state, access and price don't change. The episode's complaints are marked resolved.
 - The original pages are kept until an admin reviews the fix in **Admin → Fix Reviews**. That screen shows both versions side by side, and the admin keeps one. The other version's files are deleted for good. The sidebar badge counts the fixes waiting for review. Fixes are live whether or not anyone has reviewed them yet.
@@ -183,7 +184,9 @@ If the translator prints nothing for 15 minutes (for example, a stuck GPU driver
 | `MONTOON_SYNC_TOKEN` | (required) | Access to Montoon's worker API |
 | `GEMINI_API_KEY` | (required) | Translation and new-title ranking |
 | `WORKER_NAME` | computer name | How this PC appears on the admin page and in the activity log |
-| `WORKER_BATCH_CHAPTERS` | `3` | Chapters claimed at once (max 10) |
+| `WORKER_BATCH_CHAPTERS` | `3` | Chapters of one title claimed and translated at once (max 10) |
+| `WORKER_FIX_MIN_COMPLAINTS` | `2` | Complaints an episode needs before it's fixed automatically |
+| `WORKER_NEW_PER_FIX` | `3` | New-episode rounds per complaint-fix round |
 | `TRANSLATOR_STALL_MINUTES` | `15` | Kill a translator that's silent this long |
 | `TRANSLATE_MODEL` | `gemini-3-flash-preview` | Translation model |
 | `GEMINI_PICK_MODEL` | `gemini-3.5-flash` | Model that ranks new titles and writes their Montoon metadata |

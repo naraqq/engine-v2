@@ -192,6 +192,16 @@ const chapterJob = ({ site, url, chapter, title, contentId = null, workerTitleId
 const fixPriority = complaints => 170 + Math.min(29, Math.max(1, complaints));
 
 /**
+ * Complaints an episode needs before it's fixed on its own (WORKER_FIX_MIN_COMPLAINTS,
+ * default 2). One complaint is often one reader's taste; an admin can still send any
+ * episode to the engine from Translation Reports.
+ */
+const FIX_MIN_COMPLAINTS = Math.max(1, Number(process.env.WORKER_FIX_MIN_COMPLAINTS) || 2);
+
+/** New-episode claims per complaint-fix claim (WORKER_NEW_PER_FIX, default 3). */
+const NEW_PER_FIX = Math.max(1, Number(process.env.WORKER_NEW_PER_FIX) || 3);
+
+/**
  * Reader complaints → fix jobs. Each reported episode of a renewed title is
  * found on its source (the same series lookup as the episode check),
  * re-downloaded, re-translated from scratch and its pages replaced in place.
@@ -212,12 +222,15 @@ async function planFixes({ genre = null, dryRun = false } = {}) {
     }
     // Old (v1) translations are being taken down: not worth fixing.
     const old = reported.filter(r => !r.translation_renewed).length;
+    const few = reported.filter(r => r.translation_renewed && r.report_ids.length < FIX_MIN_COMPLAINTS).length;
     // An episode replaced after its newest complaint is waiting for readers to confirm, not broken.
     reported = reported
         .filter(r => r.translation_renewed)
         .filter(r => !r.replaced_at || Date.parse(r.replaced_at) < Date.parse(r.last_report_at))
+        .filter(r => r.report_ids.length >= FIX_MIN_COMPLAINTS)
         .sort((a, b) => b.report_ids.length - a.report_ids.length);
     if (old) log(c.gray(`  ↳ ${count(old, 'reported episode')} of old translations skipped.`));
+    if (few) log(c.gray(`  ↳ ${count(few, 'reported episode')} with fewer than ${FIX_MIN_COMPLAINTS} complaints left for now (an admin can send them to the engine).`));
     if (!reported.length) {
         log(c.gray('  ↳ No open complaints a re-translation can fix.'));
         return { reported: 0, queued: 0 };
@@ -272,6 +285,7 @@ async function planFixes({ genre = null, dryRun = false } = {}) {
         if (totals.notFoundTitles.length) parts.push(`title not found on ${EPISODE_SITES}: ${totals.notFoundTitles.slice(0, 5).join(', ')}`);
         if (totals.failedTitles.length) parts.push(`couldn't check (retried next plan): ${totals.failedTitles.slice(0, 5).join(', ')}`);
         if (old) parts.push(`${count(old, 'episode')} of old translations skipped`);
+        if (few) parts.push(`${count(few, 'episode')} with under ${FIX_MIN_COMPLAINTS} complaints left for now`);
         logEvent('plan', `Reader complaints${genre ? ` (${genre.slug})` : ''}: ${parts.join('; ')}`, {
             level: missing.length || totals.notFoundTitles.length || totals.failedTitles.length ? 'warning' : 'info',
             data: {
@@ -279,6 +293,7 @@ async function planFixes({ genre = null, dryRun = false } = {}) {
                 titles: byTitle.size,
                 queued: totals.pending,
                 old_skipped: old,
+                few_complaints_skipped: few,
                 fix_by_hand: missing,
                 not_found_titles: totals.notFoundTitles,
                 failed_titles: totals.failedTitles,
@@ -1363,7 +1378,7 @@ export async function runWorker(opts) {
     writePidFile();
     let idle = false, paused = false, done = 0, lastRequestCheck = 0;
     let scope = null, scopeAt = 0;
-    let fixTurn = true, warnedKind = false;
+    let newSinceFix = NEW_PER_FIX, warnedKind = false;
     const kindNote = opts.fixesOnly ? ' (complaint fixes only)' : opts.newOnly ? ' (new episodes only: no complaint fixes, no renewals)' : opts.noFixes ? ' (no complaint fixes)' : '';
     logEvent('worker', `${WORKER} started${genre ? ` (${genre.slug} only)` : ''}${opts.noPlan ? ' (jobs only, no planning)' : ''}${kindNote}`);
     try {
@@ -1410,18 +1425,21 @@ export async function runWorker(opts) {
             await handleFixRequests().catch(error => log(c.red(`✖ Admin fix requests failed: ${error.message}`)));
 
             if (isStopping()) break;
-            // Complaint fixes and everything else take turns, so a long run of
-            // fixes never holds up new episodes. --fixes-only / --no-fixes: one kind.
+            // Complaint fixes and everything else take turns (one fix claim per
+            // NEW_PER_FIX new ones), so fixes never hold up new episodes.
+            // --fixes-only / --no-fixes / --new-only: one kind.
+            const fixTurn = newSinceFix >= NEW_PER_FIX;
             const kinds = opts.fixesOnly ? ['fixes'] : opts.newOnly ? ['new'] : opts.noFixes ? ['other'] : fixTurn ? ['fixes', 'other'] : ['other', 'fixes'];
             let jobs = [], kind = null;
             for (kind of kinds) {
-                jobs = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, kind, ...(scope || {}) }).catch(error => {
+                const fixMin = kind === 'fixes' ? { fix_min_priority: fixPriority(FIX_MIN_COMPLAINTS) } : {};
+                jobs = (await mt('POST', '/jobs/claim', { worker: WORKER, limit: BATCH_CHAPTERS, ttl: JOB_TTL, kind, ...fixMin, ...(scope || {}) }).catch(error => {
                     if (kind === 'new' && /kind/i.test(error.message)) fail('montoon.mn cannot skip renewals yet. Deploy montoon_backend, then run --new-only again.');
                     throw error;
                 })).data;
                 if (jobs.length) break;
             }
-            if (jobs.length) fixTurn = kind !== 'fixes';
+            if (jobs.length) newSinceFix = kind === 'fixes' ? 0 : newSinceFix + 1;
             if ((kind === 'other' || kind === 'new') && !warnedKind && jobs.some(isComplaintFix)) {
                 warnedKind = true;
                 log(c.yellow('⚠ montoon.mn runs an older backend: complaint fixes still go first. Deploy montoon_backend to take turns with new episodes.'));
