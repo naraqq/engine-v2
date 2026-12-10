@@ -252,6 +252,7 @@ export function chapterNumber(chapter) {
 }
 
 export const normalize = s => String(s ?? '').toLowerCase()
+    .replace(/(\d)[,.](?=\d{3}(?!\d))/g, '$1') // 66,666 = 66666
     .replace(/[’']/g, '')
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
